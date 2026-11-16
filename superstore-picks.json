@@ -1,0 +1,24 @@
+{
+  "_about": "Superstore products chosen for each Lazy Suppers ingredient or weekly extra. Paths are on realcanadiansuperstore.ca. Used by Claude when filling the cart so it can open the product directly instead of searching.",
+  "_store": "Real Canadian Superstore Veterans Blvd NE (pickup)",
+  "_pace": "About 25-30 seconds between items. Superstore has blocked after roughly 16-20 page loads in a short window, so large carts are filled in batches about an hour apart.",
+  "picks": {
+    "spinach": "/en/baby-spinach/p/21203746_EA",
+    "broc": "/en/broccoli-crowns-by-weight/p/20026161001_KG",
+    "gonion": "/en/green-onion/p/20107500001_EA",
+    "lemon": "/en/single-strength-lemon-juice/p/20298903001_EA",
+    "chthigh": "/en/halal-boneless-skinless-chicken-thighs/p/21669541_EA",
+    "chbreast": "/en/boneless-skinless-chicken-breasts/p/21290737_EA",
+    "sausage": "/en/mild-italian-pork-sausages/p/21584342_EA",
+    "gbeef": "/en/lean-ground-beef/p/21604443_EA",
+    "tortellini": "/en/3-formaggi-tortellini/p/20316698_EA",
+    "cheddar": "/en/tex-mex-shredded-cheese-blend/p/21060207_EA",
+    "butter": "/en/salted-butter/p/20559408_EA",
+    "parm": "/en/grated-parmesan-cheese/p/21528163_EA",
+    "dtomato": "/en/diced-tomatoes/p/20314629001_EA",
+    "broth": "/en/chicken-broth-reduced-sodium/p/21189610_EA",
+    "salsa": "/en/medium-salsa/p/20088698001_EA",
+    "spaghetti": "/en/spaghetti/p/20315613002_EA"
+  },
+  "extras": {}
+}
