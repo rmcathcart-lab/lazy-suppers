@@ -66,6 +66,7 @@ section{margin-top:16px}
 .btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .btn.small{padding:6px 10px;font-size:13px}
 .btn.ghost{background:transparent}
+a.btn{color:inherit;text-decoration:none;display:inline-block}
 .btn:disabled{opacity:.5;cursor:default}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .summary{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:grid;gap:10px}
@@ -153,7 +154,7 @@ body.locked .wrap{display:none}
 [data-drag]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .day.drop-over,.mcell.drop-over{outline:3px dashed var(--accent);outline-offset:2px}
 .dragging-src{opacity:.45}
-.ghost{position:fixed;z-index:50;pointer-events:none;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:14px;padding:8px 12px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.3);transform:translate(-50%,-130%);white-space:nowrap}
+.drag-ghost{position:fixed;z-index:50;pointer-events:none;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:14px;padding:8px 12px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.3);transform:translate(-50%,-130%);white-space:nowrap}
 body.is-dragging{cursor:grabbing}
 .tip{font-size:13px;color:var(--muted);margin-top:10px}
 @media (max-width:420px){h1{font-size:28px}.day{grid-template-columns:52px 1fr;gap:10px}}
@@ -848,7 +849,7 @@ function dragTargetAt(x,y){const el=document.elementFromPoint(x,y);return el?el.
 function dragBegin(){
   DR.state="drag";document.body.classList.add("is-dragging");
   const [w,d]=DR.from.split("|");const meal=weekDoc(w).days[d];
-  DR.ghost=document.createElement("div");DR.ghost.className="ghost";DR.ghost.textContent=meal&&RB[meal]?(SHORT[meal]||RB[meal].name):"Meal";document.body.appendChild(DR.ghost);
+  DR.ghost=document.createElement("div");DR.ghost.className="drag-ghost";DR.ghost.textContent=meal&&RB[meal]?(SHORT[meal]||RB[meal].name):"Meal";document.body.appendChild(DR.ghost);
   if(DR.src)DR.src.classList.add("dragging-src");
   if(navigator.vibrate){try{navigator.vibrate(15);}catch(e){}}
   dragMove(DR.x,DR.y);autoScroll();
