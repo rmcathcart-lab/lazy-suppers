@@ -148,6 +148,14 @@ body.locked .wrap{display:none}
 .mcell .m{font-size:11.5px;line-height:1.2;font-weight:600;overflow-wrap:anywhere;hyphens:auto}
 .mcell:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
 .mnote{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px;font-size:14px;color:var(--muted)}
+.banner .acts{display:flex;gap:8px}
+.banner .acts .btn{flex:1 1 0;min-width:0;padding:8px 10px;font-size:14px;line-height:1.2}
+[data-drag]{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.day.drop-over,.mcell.drop-over{outline:3px dashed var(--accent);outline-offset:2px}
+.dragging-src{opacity:.45}
+.ghost{position:fixed;z-index:50;pointer-events:none;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:14px;padding:8px 12px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.3);transform:translate(-50%,-130%);white-space:nowrap}
+body.is-dragging{cursor:grabbing}
+.tip{font-size:13px;color:var(--muted);margin-top:10px}
 @media (max-width:420px){h1{font-size:28px}.day{grid-template-columns:52px 1fr;gap:10px}}
 @media (prefers-reduced-motion:no-preference){.sheet{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px)}to{transform:none}}}
 </style>
@@ -532,7 +540,7 @@ async function boot(){
 function start(){
   if(db){S.sync="connecting";setTimeout(()=>{if(S.sync==="connecting"){S.sync="slow";renderSync();}},10000);}
   else S.sync="local";
-  if(db){db.collection("weeks").onSnapshot(snap=>{const all={};snap.docs.forEach(d=>{all[d.id]=(d.data()||{}).days||{};});S.all=all;render();},()=>{});}
+  if(db){db.collection("weeks").onSnapshot(snap=>{const all={};const allHave={};snap.docs.forEach(d=>{const x=d.data()||{};all[d.id]=x.days||{};allHave[d.id]=x.have||{};});S.all=all;S.allHave=allHave;render();},()=>{});}
   watch("prefs","state/prefs",d=>{S.prefs=d||JSON.parse(JSON.stringify(DEFAULT_PREFS));});
   watchWeek();
 }
@@ -635,11 +643,11 @@ function viewMonth(){
     const days=weekDays(w);
     h+='<div class="mweek'+(w===THISWEEK?" cur":"")+'">';
     DAYS.forEach((d,i)=>{const date=addDays(w,i);const dt=parse(date);const r=RB[days[d]];if(r&&dt.getMonth()===m)planned++;
-      h+='<button class="mcell'+(dt.getMonth()!==m?" out":"")+(date===TODAY?" today":"")+'" data-act="goweek" data-week="'+w+'" aria-label="'+DAYNAME[d]+" "+MONTHS[dt.getMonth()]+" "+dt.getDate()+": "+(r?esc(r.name):"nothing planned")+'"><span class="n">'+dt.getDate()+'</span>'+(r?'<span class="m">'+esc(SHORT[r.id]||r.name)+'</span>':"")+'</button>';});
+      h+='<button class="mcell'+(dt.getMonth()!==m?" out":"")+(date===TODAY?" today":"")+'" data-act="goweek" data-week="'+w+'" data-drop="'+w+'|'+d+'"'+(r?' data-drag="'+w+'|'+d+'"':"")+' aria-label="'+DAYNAME[d]+" "+MONTHS[dt.getMonth()]+" "+dt.getDate()+": "+(r?esc(r.name):"nothing planned")+'"><span class="n">'+dt.getDate()+'</span>'+(r?'<span class="m">'+esc(SHORT[r.id]||r.name)+'</span>':"")+'</button>';});
     h+='</div>';
     w=addDays(w,7);if(parse(w).getMonth()!==m||parse(w)<first)break;
   }
-  h+='<div class="mnote"><span>'+(planned?planned+" dinner"+(planned===1?"":"s")+" planned this month.":"Nothing planned this month yet.")+' To plan a later week, tap any day in it, then “Plan my week”.</span>'+
+  h+='<div class="mnote"><span>'+(planned?planned+" dinner"+(planned===1?"":"s")+" planned this month.":"Nothing planned this month yet.")+' Tap a day to open its week. Press and hold a meal to drag it to another day.</span>'+
      (S.month!==THISWEEK.slice(0,7)+"-01"?'<button class="btn small" data-act="thismonth">Back to this month</button>':"")+'</div></section>';
   return h;
 }
@@ -673,7 +681,7 @@ function viewWeek(){
   DAYS.forEach((d,i)=>{
     const date=addDays(S.week,i);const r=RB[S.days[d]];const cook=p.cookDays.indexOf(d)>=0;
     const nxt=i<6?RB[S.days[DAYS[i+1]]]:RB[weekDays(addDays(S.week,7)).mon];const note=thawNote(nxt,"tomorrow");
-    h+='<div class="day'+(date===TODAY?" today":"")+'"><div class="stamp"><div class="d">'+d+'</div><div class="n">'+MONTHS[parse(date).getMonth()]+" "+parse(date).getDate()+'</div></div>';
+    h+='<div class="day'+(date===TODAY?" today":"")+'" data-drop="'+S.week+'|'+d+'"'+(r?' data-drag="'+S.week+'|'+d+'"':"")+'><div class="stamp"><div class="d">'+d+'</div><div class="n">'+MONTHS[parse(date).getMonth()]+" "+parse(date).getDate()+'</div></div>';
     if(r){
       h+='<div class="dcol"><div class="meal"><h3><button data-act="open" data-id="'+r.id+'">'+esc(r.name)+'</button></h3><div class="meta">'+esc(recipeMeta(r))+'</div>'+
          '<div class="row"><button class="btn small" data-act="swap" data-day="'+d+'">Swap</button><button class="btn small ghost" data-act="clear" data-day="'+d+'">Remove</button></div></div>'+note+'</div>';
@@ -683,6 +691,7 @@ function viewWeek(){
     h+='</div>';
   });
   h+='</div>';
+  if(ids.length)h+='<p class="tip">Press and hold a meal, then drag it to another day. Dropping it on a day that already has a meal swaps the two.</p>';
   h+='<details class="set"><summary>Which nights do you cook?</summary><div class="chips">'+DAYS.map(d=>'<button class="chip'+(p.cookDays.indexOf(d)>=0?" on":"")+'" data-act="cookday" data-day="'+d+'" aria-pressed="'+(p.cookDays.indexOf(d)>=0)+'">'+DAYNAME[d].slice(0,3)+'</button>').join("")+'</div></details>';
   h+='</section>';
   return h;
@@ -694,7 +703,7 @@ function orderBanner(L){
   if(!count)return'<div class="banner done"><strong>Nothing left to buy</strong><p>Everything on this week\u2019s list is ticked as already in the house.</p></div>';
   let h='<div class="banner ready"><strong>'+count+' thing'+(count===1?"":"s")+' to buy</strong>'+
     '<p>Tick off anything you already have, then copy the list and paste it into your list in the Walmart app. It copies names only, so use the amounts below to check what Walmart picks.</p>'+
-    '<div class="row"><button class="btn primary" data-act="copy">Copy list for Walmart</button><button class="btn" data-act="gotit">We got the groceries</button></div>';
+    '<div class="acts"><button class="btn primary" data-act="copy">Copy list for Walmart</button><button class="btn" data-act="gotit">We got the groceries</button></div>';
   if(S.showList)h+='<label for="listtext" class="left">Copying was blocked. Select this text and copy it:</label><textarea id="listtext" readonly rows="5" style="width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px">'+esc(listText(L))+'</textarea>';
   return h+'</div>';
 }
@@ -811,7 +820,80 @@ function act(a,el){
     const w=Object.assign({},S.weekHave);o.items.forEach(i=>{if(ING[i.id]&&ING[i.id].kind==="f")w[i.id]=true;});S.weekHave=w;saveWeek();
     S.prefs=p;save("state/prefs",p);S.showList=false;render();toast("Marked as bought. Staples stay ticked until you untick them.");}
 }
+/* ---------- Moving meals between days (any weeks) ---------- */
+function weekDoc(w){
+  if(w===S.week)return{days:Object.assign({},S.days),have:Object.assign({},S.weekHave)};
+  if(db)return{days:Object.assign({},(S.all||{})[w]||{}),have:Object.assign({},(S.allHave||{})[w]||{})};
+  const d=lsGet("weeks/"+w)||{};return{days:Object.assign({},d.days||{}),have:Object.assign({},d.have||{})};
+}
+function putWeek(w,doc){
+  const clean={};DAYS.forEach(k=>{if(doc.days[k]&&RB[doc.days[k]])clean[k]=doc.days[k];});
+  if(w===S.week){S.days=clean;S.weekHave=doc.have;}
+  if(S.all){S.all[w]=clean;}if(S.allHave){S.allHave[w]=doc.have;}
+  save("weeks/"+w,{days:clean,have:doc.have});
+}
+function moveMeal(from,to){
+  if(from===to)return;
+  const [fw,fd]=from.split("|"),[tw,td]=to.split("|");
+  const A=weekDoc(fw),B=fw===tw?A:weekDoc(tw);
+  const meal=A.days[fd];if(!meal)return;const other=B.days[td];
+  if(other)A.days[fd]=other;else delete A.days[fd];
+  B.days[td]=meal;
+  putWeek(fw,A);if(tw!==fw)putWeek(tw,B);
+  render();
+  const dn=DAYNAME[td];toast(RB[meal].name+(other?" swapped with "+RB[other].name:" moved to "+dn)+(tw!==fw?" ("+MONTHS[parse(addDays(tw,DAYS.indexOf(td))).getMonth()]+" "+parse(addDays(tw,DAYS.indexOf(td))).getDate()+")":"")+".");
+}
+const DR={state:null,suppressClick:0,timer:0,ghost:null,src:null,over:null,raf:0,lastY:0};
+function dragTargetAt(x,y){const el=document.elementFromPoint(x,y);return el?el.closest("[data-drop]"):null;}
+function dragBegin(){
+  DR.state="drag";document.body.classList.add("is-dragging");
+  const [w,d]=DR.from.split("|");const meal=weekDoc(w).days[d];
+  DR.ghost=document.createElement("div");DR.ghost.className="ghost";DR.ghost.textContent=meal&&RB[meal]?(SHORT[meal]||RB[meal].name):"Meal";document.body.appendChild(DR.ghost);
+  if(DR.src)DR.src.classList.add("dragging-src");
+  if(navigator.vibrate){try{navigator.vibrate(15);}catch(e){}}
+  dragMove(DR.x,DR.y);autoScroll();
+}
+function dragMove(x,y){
+  DR.x=x;DR.y=y;if(DR.state!=="drag")return;
+  DR.ghost.style.left=x+"px";DR.ghost.style.top=y+"px";
+  const t=dragTargetAt(x,y);if(t!==DR.over){if(DR.over)DR.over.classList.remove("drop-over");DR.over=t;if(t)t.classList.add("drop-over");}
+}
+function autoScroll(){
+  if(DR.state!=="drag")return;
+  const edge=70,y=DR.y;let dy=0;if(y<edge)dy=-Math.ceil((edge-y)/6);else if(y>innerHeight-edge)dy=Math.ceil((y-(innerHeight-edge))/6);
+  if(dy){window.scrollBy(0,dy);dragMove(DR.x,DR.y);}
+  DR.raf=requestAnimationFrame(autoScroll);
+}
+function dragEnd(drop){
+  clearTimeout(DR.timer);cancelAnimationFrame(DR.raf);
+  const was=DR.state;DR.state=null;document.body.classList.remove("is-dragging");
+  if(DR.ghost){DR.ghost.remove();DR.ghost=null;}
+  document.querySelectorAll(".drop-over,.dragging-src").forEach(e=>e.classList.remove("drop-over","dragging-src"));
+  if(was==="drag"){DR.suppressClick=Date.now();
+    if(drop){const t=dragTargetAt(DR.x,DR.y);if(t)moveMeal(DR.from,t.dataset.drop);}}
+  DR.over=null;DR.src=null;
+}
+document.addEventListener("pointerdown",e=>{
+  if(e.button>0||S.sync==="readonly")return;
+  const src=e.target.closest("[data-drag]");if(!src)return;
+  if(e.target.closest('button[data-act="swap"],button[data-act="clear"],input,select,textarea'))return;
+  DR.state="pending";DR.from=src.dataset.drag;DR.src=src;DR.x=e.clientX;DR.y=e.clientY;DR.sx=e.clientX;DR.sy=e.clientY;DR.touch=e.pointerType!=="mouse";
+  clearTimeout(DR.timer);if(DR.touch)DR.timer=setTimeout(()=>{if(DR.state==="pending")dragBegin();},350);
+});
+document.addEventListener("pointermove",e=>{
+  if(!DR.state)return;
+  if(DR.state==="pending"){const dist=Math.hypot(e.clientX-DR.sx,e.clientY-DR.sy);
+    if(DR.touch){if(dist>8){clearTimeout(DR.timer);DR.state=null;}return;}
+    if(dist>6){DR.x=e.clientX;DR.y=e.clientY;dragBegin();}return;}
+  e.preventDefault();dragMove(e.clientX,e.clientY);
+});
+document.addEventListener("pointerup",()=>{if(DR.state)dragEnd(true);});
+document.addEventListener("pointercancel",()=>{if(DR.state)dragEnd(false);});
+document.addEventListener("touchmove",e=>{if(DR.state==="drag")e.preventDefault();},{passive:false});
+document.addEventListener("contextmenu",e=>{if(DR.state)e.preventDefault();});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&DR.state==="drag")dragEnd(false);});
 document.addEventListener("click",e=>{
+  if(Date.now()-DR.suppressClick<400){e.preventDefault();e.stopPropagation();return;}
   const el=e.target.closest("[data-act]");if(!el)return;
   const a=el.dataset.act;
   if(a==="backdrop"){if(e.target===el){S.sheet=null;S.q="";S.filter="all";render();}return;}
