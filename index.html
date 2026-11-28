@@ -605,11 +605,15 @@ function orderItems(L){
   const items=L.fresh.filter(s=>!s.have).concat(L.staples.filter(s=>!s.have)).map(r=>({id:r.id,name:r.name,qty:r.qty,qtyText:r.qtyText,search:r.search}));
   return{items,extras:L.extras.slice()};
 }
+/* Plain names, comma separated, no quantities: the Walmart app's list paste matches these best. */
+const pasteName=s=>s.replace(/\s*\(.*?\)/g,"").replace(/[,;\n]+/g," ").replace(/\s+/g," ").trim();
 function listText(L){
   const o=orderItems(L);
-  return o.items.map(i=>"- "+i.name+" x "+i.qtyText).concat(o.extras.map(e=>"- "+e)).join("\n");
+  const seen={};
+  return o.items.map(i=>pasteName(i.name)).concat(o.extras.map(pasteName))
+    .filter(n=>{const k=n.toLowerCase();if(!n||seen[k])return false;seen[k]=1;return true;}).join(", ");
 }
-const storeUrl=term=>"https://www.realcanadiansuperstore.ca/search?search-bar="+encodeURIComponent(term);
+const storeUrl=term=>"https://www.walmart.ca/en/search?q="+encodeURIComponent(term);
 
 /* ---------- Rendering ---------- */
 const $=id=>document.getElementById(id);
@@ -685,20 +689,14 @@ function viewWeek(){
 }
 function unitOf(k){const i=ING[k];const nm=i.name.replace(/\s*\(.*\)/,"").toLowerCase();return i.unit==="each"?nm:i.unit+" of "+nm;}
 function orderBanner(L){
-  const o=S.order;const st=o&&o.status;const n=orderItems(L);const count=n.items.length+n.extras.length;
+  const n=orderItems(L);const count=n.items.length+n.extras.length;
   if(!plannedIds().length&&!n.extras.length)return'<div class="banner"><strong>Nothing to buy yet</strong><p>Plan a few dinners on the Week tab and the list builds itself.</p></div>';
-  if(st==="ready"||st==="carted"){
-    const changed=JSON.stringify({i:(o.items||[]).map(x=>[x.id,x.qty]),e:o.extras||[]})!==JSON.stringify({i:n.items.map(x=>[x.id,x.qty]),e:n.extras});
-    let h='<div class="banner '+(st==="carted"?"done":"ready")+'"><div><span class="pill '+(st==="carted"?"done":"ready")+'">'+(st==="carted"?"In your Superstore cart":"Waiting for Claude")+'</span></div>';
-    h+=st==="carted"?'<strong>Your cart is filled</strong><p>Open Superstore, pick a pickup time and pay. '+(o.note?esc(o.note):"")+'</p>'
-      :'<strong>Order is ready for Claude</strong><p>Tell Claude “fill my Superstore cart” in chat, or wait for the weekly run if you set one up. Claude adds everything to your cart and stops before checkout.</p>';
-    if(changed)h+='<p><b style="color:var(--warn)">The plan changed since this was sent.</b></p>';
-    h+='<div class="row">'+(changed?'<button class="btn primary" data-act="send">Send the updated list</button>':"")+
-       (st==="carted"?'<button class="btn primary" data-act="picked">We picked it up</button>':"")+'<button class="btn" data-act="unsend">Cancel this order</button></div></div>';
-    return h;
-  }
-  if(st==="done")return'<div class="banner done"><div><span class="pill done">Picked up</span></div><strong>This week is sorted</strong><p>Staples from this order are now marked as in your cupboard.</p><div class="row"><button class="btn" data-act="unsend">Reopen</button></div></div>';
-  return'<div class="banner"><strong>'+count+' things to order</strong><p>Tick off staples you already have, add anything else you need, then send it. Claude fills your Superstore cart and you pick the pickup time.</p><div class="row"><button class="btn primary" data-act="send">Send order to Claude</button><button class="btn" data-act="copy">Copy list</button></div></div>';
+  if(!count)return'<div class="banner done"><strong>Nothing left to buy</strong><p>Everything on this week\u2019s list is ticked as already in the house.</p></div>';
+  let h='<div class="banner ready"><strong>'+count+' thing'+(count===1?"":"s")+' to buy</strong>'+
+    '<p>Tick off anything you already have, then copy the list and paste it into your list in the Walmart app. It copies names only, so use the amounts below to check what Walmart picks.</p>'+
+    '<div class="row"><button class="btn primary" data-act="copy">Copy list for Walmart</button><button class="btn" data-act="gotit">We got the groceries</button></div>';
+  if(S.showList)h+='<label for="listtext" class="left">Copying was blocked. Select this text and copy it:</label><textarea id="listtext" readonly rows="5" style="width:100%;border:1px solid var(--line);border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);font:inherit;font-size:14px">'+esc(listText(L))+'</textarea>';
+  return h+'</div>';
 }
 function viewGroceries(){
   const L=buildList();const p=prefs();
@@ -713,7 +711,7 @@ function viewGroceries(){
   }
   if(L.staples.length){
     h+='<h2>Cupboard and freezer staples</h2><p class="sub">These keep for weeks. Tick the ones you already have and they stay off future orders until you untick them.</p><ul class="list">';
-    L.staples.forEach(r=>{h+='<li class="'+(r.have?"have":"")+'"><div class="nm">'+esc(r.name)+'<small>'+esc(r.meals.join(", "))+'</small></div>'+(r.qty>1&&!r.have?'<span class="q">'+esc(r.qtyText)+'</span>':"")+'<label class="ck"><input type="checkbox" id="have-'+r.id+'" data-act="have" data-id="'+r.id+'"'+(r.have?" checked":"")+'>Have it</label></li>';});
+    L.staples.forEach(r=>{h+='<li class="'+(r.have?"have":"")+'"><div class="nm">'+esc(r.name)+'<small>'+esc(r.meals.join(", "))+'</small></div>'+(r.have?"":'<span class="q">'+esc(r.qtyText)+'</span>')+'<label class="ck"><input type="checkbox" id="have-'+r.id+'" data-act="have" data-id="'+r.id+'"'+(r.have?" checked":"")+'>Have it</label></li>';});
     h+='</ul>';
   }
   h+='<h2>Every-week extras</h2><p class="sub">Milk, coffee, cereal, whatever you always need. Ticked items go on every order.</p>';
@@ -804,13 +802,14 @@ function act(a,el){
     else{if(el.checked)p.have[d.id]=true;else delete p.have[d.id];setPrefs(p);}}
   else if(a==="regtoggle"){p.regulars[+d.i].on=el.checked;setPrefs(p);}
   else if(a==="regdel"){p.regulars.splice(+d.i,1);setPrefs(p);}
-  else if(a==="send"){const o=orderItems(buildList());if(!o.items.length&&!o.extras.length){toast("There is nothing on the list yet.");return;}
-    S.order={status:"ready",store:"superstore",week:S.week,items:o.items,extras:o.extras,sentAt:new Date().toISOString()};save("orders/"+S.week,S.order);render();toast("Sent. Tell Claude to fill your Superstore cart.");}
-  else if(a==="unsend"){S.order={status:"draft",week:S.week};save("orders/"+S.week,S.order);render();}
-  else if(a==="picked"){(S.order.items||[]).forEach(i=>{if(ING[i.id]&&ING[i.id].kind==="s")p.have[i.id]=true;});S.prefs=p;save("state/prefs",p);
-    S.order=Object.assign({},S.order,{status:"done"});save("orders/"+S.week,S.order);render();}
-  else if(a==="copy"){const txt=listText(buildList());
-    (navigator.clipboard?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast("List copied.")).catch(()=>toast("Copying is blocked here. Select the list and copy it by hand."));}
+  else if(a==="copy"){const txt=listText(buildList());if(!txt){toast("There is nothing on the list yet.");return;}
+    S.showList=false;
+    (navigator.clipboard&&window.isSecureContext?navigator.clipboard.writeText(txt):Promise.reject())
+      .then(()=>{render();toast("List copied. Paste it into your Walmart list.");})
+      .catch(()=>{S.showList=true;render();const t=$("listtext");if(t){t.focus();t.select();}});}
+  else if(a==="gotit"){const o=orderItems(buildList());let n=0;o.items.forEach(i=>{if(ING[i.id]&&ING[i.id].kind==="s"){p.have[i.id]=true;n++;}});
+    const w=Object.assign({},S.weekHave);o.items.forEach(i=>{if(ING[i.id]&&ING[i.id].kind==="f")w[i.id]=true;});S.weekHave=w;saveWeek();
+    S.prefs=p;save("state/prefs",p);S.showList=false;render();toast("Marked as bought. Staples stay ticked until you untick them.");}
 }
 document.addEventListener("click",e=>{
   const el=e.target.closest("[data-act]");if(!el)return;
