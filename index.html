@@ -156,6 +156,15 @@ body.locked .wrap{display:none}
 .dragging-src{opacity:.45}
 .drag-ghost{position:fixed;z-index:50;pointer-events:none;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:14px;padding:8px 12px;border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.3);transform:translate(-50%,-130%);white-space:nowrap}
 body.is-dragging{cursor:grabbing}
+.stars{display:flex;gap:2px;align-items:center}
+.stars button{all:unset;cursor:pointer;font-size:30px;line-height:1;padding:2px 3px;color:var(--line)}
+.stars button.on{color:var(--accent)}
+.stars button:focus-visible{outline:3px solid var(--accent);border-radius:6px}
+.rv label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin:10px 0 4px}
+.rv textarea{width:100%;min-height:64px;border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:10px;padding:9px 11px;font:inherit;font-size:15px;resize:vertical}
+.rv .saved{font-size:12px;color:var(--muted);margin-top:6px;min-height:1.2em}
+.rate{color:var(--accent);font-weight:700;letter-spacing:.02em}
+.ratelink{all:unset;cursor:pointer;font-size:13px;font-weight:600;color:var(--accent);text-decoration:underline;text-underline-offset:3px}
 .tip{font-size:13px;color:var(--muted);margin-top:10px}
 @media (max-width:420px){h1{font-size:28px}.day{grid-template-columns:52px 1fr;gap:10px}}
 @media (prefers-reduced-motion:no-preference){.sheet{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px)}to{transform:none}}}
@@ -445,7 +454,7 @@ const TODAY=iso(new Date());
 /* ---------- State ---------- */
 const DEFAULT_PREFS={cookDays:["mon","tue","wed","thu","sun"],hidden:{},have:{},regulars:[]};
 const S={week:THISWEEK,tab:"week",days:{},prefs:JSON.parse(JSON.stringify(DEFAULT_PREFS)),order:null,recent:[],
-  sync:"connecting",sheet:null,filter:"all",q:"",loaded:false,weekHave:{},all:{},month:THISWEEK.slice(0,7)+"-01"};
+  sync:"connecting",sheet:null,filter:"all",q:"",loaded:false,weekHave:{},reviews:{},all:{},month:THISWEEK.slice(0,7)+"-01"};
 function prefs(){const p=S.prefs||{};return{cookDays:Array.isArray(p.cookDays)?p.cookDays:DEFAULT_PREFS.cookDays,hidden:p.hidden||{},have:p.have||{},regulars:Array.isArray(p.regulars)?p.regulars:[]};}
 
 /* ---------- Storage: shared database when available, this browser otherwise ---------- */
@@ -507,6 +516,7 @@ function save(path,data){
   const body=JSON.parse(JSON.stringify(data));
   if(!db){lsSet(path,body);return;}
   chains[path]=(chains[path]||Promise.resolve()).then(()=>db.doc(path).set(body)).catch(e=>{
+    if(e&&e.code==="invalid_argument"&&path.indexOf("reviews/")===0){toast("Ratings and notes can't be saved until the Apps Script backend is updated.");return;}
     if(e&&e.code==="invalid_argument"){S.sync="readonly";toast("You can view this plan but not change it. Ask the owner for edit access.");}
     else{toast("That change did not save. Check your connection and try again.");}
     renderSync();
@@ -543,6 +553,8 @@ function start(){
   else S.sync="local";
   if(db){db.collection("weeks").onSnapshot(snap=>{const all={};const allHave={};snap.docs.forEach(d=>{const x=d.data()||{};all[d.id]=x.days||{};allHave[d.id]=x.have||{};});S.all=all;S.allHave=allHave;render();},()=>{});}
   watch("prefs","state/prefs",d=>{S.prefs=d||JSON.parse(JSON.stringify(DEFAULT_PREFS));});
+  if(db){db.collection("reviews").onSnapshot(snap=>{const all={};snap.docs.forEach(d=>{all[d.id]=d.data()||{};});S.reviews=all;render();},()=>{});}
+  else{const all={};try{for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf("lazy:reviews/")===0){all[k.slice(13)]=JSON.parse(localStorage.getItem(k));}}}catch(e){}S.reviews=all;}
   watchWeek();
 }
 
@@ -560,7 +572,7 @@ function analyse(ids){
 function score(ids){
   const a=analyse(ids);let s=a.waste*3+a.fresh*0.12;
   const pc={},cc={};
-  ids.forEach(id=>{const r=RB[id];if(!r)return;pc[r.protein]=(pc[r.protein]||0)+1;cc[r.cuisine]=(cc[r.cuisine]||0)+1;if(S.recent.indexOf(id)>=0)s+=3;});
+  ids.forEach(id=>{const r=RB[id];if(!r)return;pc[r.protein]=(pc[r.protein]||0)+1;cc[r.cuisine]=(cc[r.cuisine]||0)+1;if(S.recent.indexOf(id)>=0)s+=3;const st=(S.reviews[id]||{}).stars;if(st)s+={1:4,2:2,3:0.3,4:-0.4,5:-0.8}[st]||0;});
   for(const k in pc)if(pc[k]>2)s+=(pc[k]-2)*2;
   for(const k in cc)if(cc[k]>2)s+=(cc[k]-2)*1.5;
   return s;
@@ -661,6 +673,16 @@ function weekLabel(){
   $("weeklabel").innerHTML=esc(txt)+"<small>"+rel+"</small>";
 }
 function recipeMeta(r){return r.mins+" min · "+r.method+" · "+r.cuisine;}
+function review(id){return S.reviews[id]||{};}
+function starText(n){return n?"★".repeat(n)+"☆".repeat(5-n):"";}
+function rateBadge(id){const v=review(id);return v.stars?' <span class="rate" aria-label="Rated '+v.stars+' out of 5">'+starText(v.stars)+'</span>':"";}
+let rvTimer=null;
+function saveReview(id,patch){
+  const cur=Object.assign({},review(id),patch,{updatedAt:new Date().toISOString()});
+  if(!cur.stars&&!(cur.good||"").trim()&&!(cur.change||"").trim()){S.reviews=Object.assign({},S.reviews);delete S.reviews[id];
+    if(db)db.doc("reviews/"+id).set({cleared:true,updatedAt:cur.updatedAt}).catch(()=>{});else{try{localStorage.removeItem("lazy:reviews/"+id);}catch(e){}}return;}
+  S.reviews=Object.assign({},S.reviews,{[id]:cur});save("reviews/"+id,cur);
+}
 function viewWeek(){
   const p=prefs();const ids=plannedIds();const a=analyse(ids);
   const pct=a.bought?Math.round(a.used/a.bought*100):0;
@@ -684,7 +706,7 @@ function viewWeek(){
     const nxt=i<6?RB[S.days[DAYS[i+1]]]:RB[weekDays(addDays(S.week,7)).mon];const note=thawNote(nxt,"tomorrow");
     h+='<div class="day'+(date===TODAY?" today":"")+'" data-drop="'+S.week+'|'+d+'"'+(r?' data-drag="'+S.week+'|'+d+'"':"")+'><div class="stamp"><div class="d">'+d+'</div><div class="n">'+MONTHS[parse(date).getMonth()]+" "+parse(date).getDate()+'</div></div>';
     if(r){
-      h+='<div class="dcol"><div class="meal"><h3><button data-act="open" data-id="'+r.id+'">'+esc(r.name)+'</button></h3><div class="meta">'+esc(recipeMeta(r))+'</div>'+
+      h+='<div class="dcol"><div class="meal"><h3><button data-act="open" data-id="'+r.id+'">'+esc(r.name)+'</button></h3><div class="meta">'+esc(recipeMeta(r))+rateBadge(r.id)+(date<TODAY&&!review(r.id).stars?' · <button class="ratelink" data-act="open" data-id="'+r.id+'">How was it?</button>':"")+'</div>'+
          '<div class="row"><button class="btn small" data-act="swap" data-day="'+d+'">Swap</button><button class="btn small ghost" data-act="clear" data-day="'+d+'">Remove</button></div></div>'+note+'</div>';
     }else{
       h+='<div class="dcol"><div class="off"><span>'+(cook?"Nothing picked yet":"Night off: leftovers or takeout")+'</span><button class="btn small" data-act="swap" data-day="'+d+'">Add a meal</button></div>'+note+'</div>';
@@ -744,8 +766,8 @@ function recipeRows(list,day){
   });
   if(base)rows.sort((x,y)=>x.s-y.s);
   return rows.map(o=>{const r=o.r;const hid=p.hidden[r.id];
-    return day?'<button class="pick" data-act="choose" data-day="'+day+'" data-id="'+r.id+'"><strong>'+esc(r.name)+'</strong><span class="meta">'+esc(recipeMeta(r))+'</span>'+(o.hint?'<br><em>'+esc(o.hint)+'</em>':"")+'</button>'
-      :'<li><div class="nm"><button data-act="open" data-id="'+r.id+'" style="all:unset;cursor:pointer;font-weight:600">'+esc(r.name)+'</button><small>'+esc(recipeMeta(r))+(hid?" · hidden from suggestions":"")+'</small></div><button class="btn small ghost" data-act="hide" data-id="'+r.id+'">'+(hid?"Unhide":"Hide")+'</button></li>';
+    return day?'<button class="pick" data-act="choose" data-day="'+day+'" data-id="'+r.id+'"><strong>'+esc(r.name)+'</strong><span class="meta">'+esc(recipeMeta(r))+rateBadge(r.id)+'</span>'+(o.hint?'<br><em>'+esc(o.hint)+'</em>':"")+'</button>'
+      :'<li><div class="nm"><button data-act="open" data-id="'+r.id+'" style="all:unset;cursor:pointer;font-weight:600">'+esc(r.name)+'</button><small>'+esc(recipeMeta(r))+(hid?" · hidden from suggestions":"")+(review(r.id).good||review(r.id).change?" · has notes":"")+'</small>'+(review(r.id).stars?'<small class="rate">'+starText(review(r.id).stars)+'</small>':"")+'</div><button class="btn small ghost" data-act="hide" data-id="'+r.id+'">'+(hid?"Unhide":"Hide")+'</button></li>';
   }).join("");
 }
 function filtered(skipHidden){
@@ -761,6 +783,14 @@ function viewRecipes(){
   return'<section>'+filterBar()+'<p class="sub" style="color:var(--muted);font-size:14px;margin:10px 0">Every dinner feeds two with a bit left for lunch. Hide anything you never want suggested.</p>'+
     (list.length?'<ul class="list" id="rlist">'+recipeRows(list,null)+'</ul>':'<div class="empty">No dinners match that search.</div>')+'</section>';
 }
+function reviewHtml(r){
+  const v=review(r.id);const n=v.stars||0;
+  return'<h4>Your rating and notes</h4><div class="rv"><div class="stars" role="group" aria-label="Rating">'+
+    [1,2,3,4,5].map(i=>'<button class="'+(i<=n?"on":"")+'" data-act="rate" data-id="'+r.id+'" data-n="'+i+'" aria-label="'+i+' out of 5'+(i===n?", selected, tap to clear":"")+'" aria-pressed="'+(i===n)+'">★</button>').join("")+'</div>'+
+    '<label for="rv-good">What was good</label><textarea id="rv-good" data-rv="good" data-id="'+r.id+'" maxlength="1500" placeholder="Loved the sauce, easy cleanup…">'+esc(v.good||"")+'</textarea>'+
+    '<label for="rv-change">What to change next time</label><textarea id="rv-change" data-rv="change" data-id="'+r.id+'" maxlength="1500" placeholder="Needs more spice, double the chicken…">'+esc(v.change||"")+'</textarea>'+
+    '<div class="saved" id="rv-saved">'+(v.updatedAt?"Saved "+new Date(v.updatedAt).toLocaleDateString(undefined,{month:"short",day:"numeric"}):"Saves as you type. Claude reads these when updating the recipes.")+'</div></div>';
+}
 function sheetHtml(){
   const sh=S.sheet;if(!sh)return"";
   let inner="";
@@ -770,7 +800,8 @@ function sheetHtml(){
       '<h4>You need</h4><ul class="ing">'+r.ing.map(a=>'<li>'+esc(ING[a[0]].name.replace(/\s*\(.*\)/,""))+'<span>'+esc(a[2])+'</span></li>').join("")+'</ul>'+
       (thawFor(r)?'<h4>The night before</h4><p style="margin:6px 0;font-size:15px">'+(s=>s.charAt(0).toUpperCase()+s.slice(1)+".")(thawText(thawFor(r)))+'</p>':"")+
       '<h4>Do this</h4><ol>'+r.steps.map(s=>'<li>'+esc(s)+'</li>').join("")+'</ol>'+
-      '<h4>Put it on</h4><div class="chips">'+DAYS.map(d=>'<button class="chip'+(S.days[d]===r.id?" on":"")+'" data-act="choose" data-day="'+d+'" data-id="'+r.id+'">'+DAYNAME[d].slice(0,3)+'</button>').join("")+'</div>';
+      '<h4>Put it on</h4><div class="chips">'+DAYS.map(d=>'<button class="chip'+(S.days[d]===r.id?" on":"")+'" data-act="choose" data-day="'+d+'" data-id="'+r.id+'">'+DAYNAME[d].slice(0,3)+'</button>').join("")+'</div>'+
+      reviewHtml(r);
   }else{
     const list=filtered(true);
     inner='<div class="hd"><h2>'+DAYNAME[sh.day]+' dinner</h2><button class="icon" data-act="close" aria-label="Close">&#215;</button></div>'+
@@ -787,7 +818,8 @@ function render(){
   const keep=document.activeElement&&document.activeElement.id==="q";
   const pos=keep?document.activeElement.selectionStart:0;
   $("main").innerHTML=S.tab==="groceries"?viewGroceries():S.tab==="recipes"?viewRecipes():S.tab==="month"?viewMonth():viewWeek();
-  $("overlay").innerHTML=sheetHtml();
+  const typing=document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.rv;
+  if(!typing)$("overlay").innerHTML=sheetHtml();
   if(keep){const q=$("q");if(q){q.focus();try{q.setSelectionRange(pos,pos);}catch(e){}}}
 }
 let toastT=null;
@@ -797,6 +829,7 @@ function toast(msg){const t=$("toast");t.innerHTML='<div class="toast" role="sta
 function act(a,el){
   const p=prefs();const d=el.dataset;
   if(a==="goweek"){if(d.week!==S.week){S.week=d.week;watchWeek();}location.hash="#week";if(S.tab==="week")render();return;}
+  if(a==="rate"){const n=+d.n;saveReview(d.id,{stars:review(d.id).stars===n?0:n});render();return;}
   if(a==="thismonth"){S.month=THISWEEK.slice(0,7)+"-01";render();return;}
   if(a==="plan")autoPlan(false);
   else if(a==="shuffle")autoPlan(true);
@@ -902,6 +935,10 @@ document.addEventListener("click",e=>{
   act(a,el);
 });
 document.addEventListener("change",e=>{const el=e.target;if(el.tagName==="INPUT"&&el.dataset.act)act(el.dataset.act,el);});
+document.addEventListener("input",e=>{const t=e.target;if(t.dataset&&t.dataset.rv){const id=t.dataset.id,f=t.dataset.rv,v=t.value;
+    const s=$("rv-saved");if(s)s.textContent="Saving…";clearTimeout(rvTimer);
+    rvTimer=setTimeout(()=>{saveReview(id,{[f]:v});const s2=$("rv-saved");if(s2)s2.textContent="Saved";},900);return;}});
+document.addEventListener("focusout",e=>{const t=e.target;if(t.dataset&&t.dataset.rv){clearTimeout(rvTimer);if((review(t.dataset.id)[t.dataset.rv]||"")!==t.value)saveReview(t.dataset.id,{[t.dataset.rv]:t.value});setTimeout(()=>{if(!(document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.rv))render();},0);}});
 document.addEventListener("input",e=>{if(e.target.id==="q"){S.q=e.target.value;
   const box=$("rlist");const day=S.sheet&&S.sheet.type==="pick"?S.sheet.day:null;const list=filtered(!!day);
   if(box)box.innerHTML=list.length?recipeRows(list,day):'<div class="empty">No dinners match that search.</div>';else render();}});

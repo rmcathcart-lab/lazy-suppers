@@ -10,7 +10,7 @@ const PIN = "CHANGE-ME";
 
 const MAX_WRONG_TRIES = 8;      // wrong PINs allowed before sign-ins pause
 const LOCK_SECONDS = 900;       // how long they pause (15 minutes)
-const PATH_OK = /^(?:weeks|orders)\/\d{4}-\d{2}-\d{2}$|^state\/prefs$/;
+const PATH_OK = /^(?:weeks|orders)\/\d{4}-\d{2}-\d{2}$|^state\/prefs$|^reviews\/[a-z0-9-]{1,60}$/;
 
 function doGet() {
   return out({ ok: true, app: "lazy-suppers" });
